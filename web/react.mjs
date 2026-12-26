@@ -5,6 +5,7 @@ import WekLoopAds from './index.mjs';
 
 /**
  * Drop-in React component for Banner, In-Feed, Full Screen, or Rewarded placements.
+ * Safe under React 18/19 StrictMode double-mounts.
  */
 export function WekLoopAdSlot({
   apiKey,
@@ -21,22 +22,43 @@ export function WekLoopAdSlot({
   onReward,
 }) {
   const containerRef = React.useRef(null);
+  const callbacksRef = React.useRef({ onFill, onNoFill, onClose, onReward });
+
+  React.useEffect(() => {
+    callbacksRef.current = { onFill, onNoFill, onClose, onReward };
+  });
 
   React.useEffect(() => {
     const el = containerRef.current;
     if (!el || !apiKey || !adUnitId) return;
 
+    let cancelled = false;
     WekLoopAds.init({ apiKey, apiBaseUrl, country });
     void WekLoopAds.mount(el, {
       adUnitId,
       format,
       theme,
       country,
-      onFill,
-      onNoFill,
-      onClose,
-      onReward,
+      onFill: (data) => {
+        if (!cancelled) callbacksRef.current.onFill?.(data);
+      },
+      onNoFill: (reason, shouldFallback) => {
+        if (!cancelled) callbacksRef.current.onNoFill?.(reason, shouldFallback);
+      },
+      onClose: () => {
+        if (!cancelled) callbacksRef.current.onClose?.();
+      },
+      onReward: (reward) => {
+        if (!cancelled) callbacksRef.current.onReward?.(reward);
+      },
     });
+
+    return () => {
+      cancelled = true;
+      if (el) {
+        el.innerHTML = '';
+      }
+    };
   }, [apiKey, adUnitId, format, theme, country, apiBaseUrl]);
 
   return React.createElement('div', { ref: containerRef, className, style });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+- Fixed React 18/19 `StrictMode` double-mount cleanup and callback ref stability in `<WekLoopAdSlot />` (`@wekloop/ads-sdk/react`).
+- Normalized `repository.url` in `package.json` to `git+https://...`.
+
 ## 0.2.0
 - Published `@wekloop/ads-sdk` with CommonJS, ESM (`index.mjs`), TypeScript definitions (`index.d.ts`), and React/Next.js entrypoints (`@wekloop/ads-sdk/react`).
 - Includes `WekLoopAdSlot` React component and `useWekLoopRewardedAd` hook with zero build step.
