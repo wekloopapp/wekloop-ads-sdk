@@ -1,0 +1,32 @@
+name: Publish @wekloop/ads-sdk to npm
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish-npm:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Smoke test package exports
+        working-directory: web
+        run: |
+          node -e "const c = require('./wekloop-ads.js'); if (typeof c.init !== 'function') process.exit(1);"
+          node --input-type=module -e "import W from './index.mjs'; if (typeof W.mount !== 'function') process.exit(1);"
+      - name: Dry run pack
+        working-directory: web
+        run: npm pack --dry-run
+      - name: Publish with OIDC provenance
+        working-directory: web
+        run: npm publish --access public --provenance

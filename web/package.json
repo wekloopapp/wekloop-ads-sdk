@@ -1,0 +1,65 @@
+{
+  "name": "@wekloop/ads-sdk",
+  "version": "0.2.0",
+  "description": "Official Web & React SDK for the WekLoop Ads Audience Network — Banner, In-Feed, Full Screen, and Rewarded ads with ZMW Mobile Money payouts.",
+  "license": "MIT",
+  "author": "WekPlug Technologies Limited <ads@wekloop.com>",
+  "homepage": "https://wekloop.com/developers/ads-sdk",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wekloopapp/wekloop-ads-sdk.git",
+    "directory": "web"
+  },
+  "bugs": {
+    "url": "https://github.com/wekloopapp/wekloop-ads-sdk/issues"
+  },
+  "keywords": [
+    "wekloop",
+    "ads",
+    "audience-network",
+    "monetization",
+    "zambia",
+    "africa",
+    "react",
+    "nextjs",
+    "zmw"
+  ],
+  "main": "./wekloop-ads.js",
+  "module": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "require": "./wekloop-ads.js",
+      "default": "./wekloop-ads.js"
+    },
+    "./react": {
+      "types": "./react.d.ts",
+      "import": "./react.mjs",
+      "default": "./react.mjs"
+    }
+  },
+  "files": [
+    "wekloop-ads.js",
+    "index.mjs",
+    "index.d.ts",
+    "react.mjs",
+    "react.d.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "react": ">=18.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "sideEffects": false
+}

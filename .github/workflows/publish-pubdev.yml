@@ -1,0 +1,41 @@
+name: Publish Flutter Packages to pub.dev
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish-core:
+    name: Publish wekloop_ads_sdk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Verify dry run
+        working-directory: flutter
+        run: dart pub publish --dry-run
+      - name: Publish to pub.dev
+        working-directory: flutter
+        run: dart pub publish --force
+
+  publish-video:
+    name: Publish wekloop_ads_video
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Verify dry run
+        working-directory: flutter-video
+        run: dart pub publish --dry-run
+      - name: Publish to pub.dev
+        working-directory: flutter-video
+        run: dart pub publish --force

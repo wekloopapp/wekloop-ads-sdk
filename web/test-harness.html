@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>WekLoop Ads SDK — Private Test Harness</title>
+    <style>
+      body { font-family: system-ui, -apple-system, sans-serif; background: #07090e; color: #f8fafc; margin: 0; padding: 28px; }
+      .wrap { max-width: 720px; margin: 0 auto; }
+      h1 { font-size: 22px; margin: 0 0 6px; }
+      p.sub { color: #94a3b8; font-size: 13px; margin: 0 0 20px; }
+      .panel { background: #10151c; border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 16px; margin-bottom: 18px; }
+      label { display: block; font-size: 12px; font-weight: 700; color: #cbd5e1; margin: 10px 0 4px; }
+      input, select { width: 100%; box-sizing: border-box; padding: 9px 11px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.15); background: #07090e; color: #f8fafc; font-family: monospace; font-size: 13px; }
+      .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+      button { background: #16c765; color: #06130b; border: 0; border-radius: 8px; padding: 10px 14px; font-weight: 800; cursor: pointer; }
+      button.alt { background: #1e293b; color: #f8fafc; }
+      pre { background: #07090e; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 12px; font-size: 12px; color: #93c5fd; overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>WekLoop Ads SDK — Private Test Harness</h1>
+      <p class="sub">Test Banner, In-Feed, Full Screen, Rewarded, and custom no-fill fallback.</p>
+
+      <div class="panel">
+        <label for="apiBase">API Base URL</label>
+        <input id="apiBase" value="https://api.wekloop.com/v1" />
+        <label for="apiKey">Publisher SDK Key (wk_pub_...)</label>
+        <input id="apiKey" placeholder="wk_pub_..." />
+        <label for="unitId">Ad Unit ID (wk_unit_...)</label>
+        <input id="unitId" placeholder="wk_unit_..." />
+        <label for="theme">Theme</label>
+        <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select>
+        <div class="row">
+          <button onclick="loadAd('banner')">Load Banner</button>
+          <button onclick="loadAd('native_card')">Load In-Feed</button>
+          <button class="alt" onclick="loadAd('interstitial')">Show Full Screen</button>
+          <button class="alt" onclick="loadAd('rewarded')">Show Rewarded</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <strong>Ad Slot Output</strong>
+        <div id="ad-slot" style="margin-top:12px;"></div>
+      </div>
+
+      <pre id="log">Ready. Paste your private wk_pub_... key and wk_unit_... ID above.</pre>
+    </div>
+
+    <script src="./wekloop-ads.js"></script>
+    <script>
+      function log(msg) {
+        document.getElementById('log').textContent = typeof msg === 'string' ? msg : JSON.stringify(msg, null, 2);
+      }
+      function loadAd(format) {
+        var apiKey = document.getElementById('apiKey').value.trim();
+        var adUnitId = document.getElementById('unitId').value.trim();
+        var apiBaseUrl = document.getElementById('apiBase').value.trim();
+        var theme = document.getElementById('theme').value;
+        if (!apiKey || !adUnitId) {
+          log('Enter both Publisher SDK Key and Ad Unit ID first.');
+          return;
+        }
+        window.WekLoopAds.init({ apiKey: apiKey, apiBaseUrl: apiBaseUrl });
+        if (format === 'rewarded') {
+          window.WekLoopAds.showRewarded({
+            adUnitId: adUnitId,
+            onFill: function (data) { log({ status: 'REWARDED_STARTED', data: data }); },
+            onReward: function (reward) { log({ status: 'REWARD_EARNED', reward: reward }); },
+            onClose: function (earned) { log({ status: 'REWARDED_CLOSED', rewardEarned: earned }); },
+            onNoFill: function (reason, fallback) {
+              log({ status: 'NO_FILL', reason: reason, shouldFallback: fallback });
+            },
+          });
+          return;
+        }
+        window.WekLoopAds.mount('#ad-slot', {
+          adUnitId: adUnitId,
+          format: format,
+          theme: theme,
+          onFill: function (data) { log({ status: 'FILLED', data: data }); },
+          onNoFill: function (reason, fallback) {
+            log({ status: 'NO_FILL', reason: reason, shouldFallback: fallback });
+            document.getElementById('ad-slot').innerHTML =
+              '<div style="padding:12px;border:1px dashed #475569;border-radius:10px;color:#94a3b8;font-size:13px;">No WekLoop fill (' + reason + ') → trigger custom fallback (' + fallback + ').</div>';
+          },
+        });
+      }
+    </script>
+  </body>
+</html>

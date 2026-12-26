@@ -1,0 +1,23 @@
+name: wekloop_ads_video
+description: Optional native video playback companion for wekloop_ads_sdk powered by video_player — supports In-Feed, Full Screen, and Rewarded video ads.
+version: 0.2.0
+homepage: https://wekloop.com/developers/ads-sdk
+repository: https://github.com/wekloopapp/wekloop-ads-sdk
+issue_tracker: https://github.com/wekloopapp/wekloop-ads-sdk/issues
+documentation: https://wekloop.com/developers/ads-sdk
+
+topics:
+  - ads
+  - video
+  - monetization
+  - audience-network
+  - africa
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+  flutter: ">=3.19.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  video_player: ^2.9.2
