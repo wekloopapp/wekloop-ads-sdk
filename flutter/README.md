@@ -2,7 +2,7 @@
 
 Official Flutter SDK for the **WekLoop Ads Audience Network** — monetize Android, iOS, and cross-platform Flutter apps across Zambia and Africa with Zambian Kwacha (ZMW) Mobile Money payouts.
 
-- **Publisher Console:** [https://ads.wekloop.com/publisher-sdk](https://ads.wekloop.com/publisher-sdk)
+- **Publisher Console:** [https://business.wekloop.com/publisher-sdk](https://business.wekloop.com/publisher-sdk)
 - **Developer Docs:** [https://wekloop.com/developers/ads-sdk](https://wekloop.com/developers/ads-sdk)
 - **Optional Native Video Add-On:** [`wekloop_ads_video`](https://pub.dev/packages/wekloop_ads_video)
 
@@ -37,17 +37,25 @@ void main() {
 }
 ```
 
-### Banner or In-Feed Slot
+### Banner or In-Feed Slot (with `×` close & auto-refresh)
 ```dart
 WekLoopAdSlot(
   adUnitId: 'wk_unit_YOUR_UNIT_ID',
   darkMode: true,
+  dismissible: true,
+  enableAutoRefresh: true,
+  refreshInterval: const Duration(seconds: 60),
   fallbackBuilder: (_) => const SizedBox.shrink(),
 );
 ```
 
-### Full Screen Ad
+### Full Screen Ad (preload for 0ms open)
 ```dart
+await WekLoopInterstitialAd.preload(
+  adUnitId: 'wk_unit_YOUR_INTERSTITIAL_UNIT',
+  context: context,
+);
+
 final ad = await WekLoopInterstitialAd.load(
   adUnitId: 'wk_unit_YOUR_INTERSTITIAL_UNIT',
 );
@@ -56,8 +64,13 @@ if (ad != null && context.mounted) {
 }
 ```
 
-### Rewarded Ad
+### Rewarded Ad (preload for 0ms open)
 ```dart
+await WekLoopRewardedAd.preload(
+  adUnitId: 'wk_unit_YOUR_REWARDED_UNIT',
+  context: context,
+);
+
 final rewarded = await WekLoopRewardedAd.load(
   adUnitId: 'wk_unit_YOUR_REWARDED_UNIT',
 );
