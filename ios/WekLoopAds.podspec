@@ -10,5 +10,6 @@ Pod::Spec.new do |s|
   s.ios.deployment_target = '15.0'
   s.swift_version    = '5.9'
   s.source_files     = 'ios/Sources/WekLoopAds/**/*.swift'
+  s.resource_bundles = { 'WekLoopAdsPrivacy' => ['ios/Sources/WekLoopAds/PrivacyInfo.xcprivacy'] }
   s.frameworks       = 'SwiftUI', 'AVKit', 'AVFoundation'
 end

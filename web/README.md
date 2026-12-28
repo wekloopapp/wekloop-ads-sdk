@@ -2,7 +2,7 @@
 
 Official Web, TypeScript, and React SDK for the **WekLoop Ads Audience Network** — monetize websites and web apps across Zambia and Africa with Zambian Kwacha (ZMW) Mobile Money payouts.
 
-- **Publisher Console:** [https://ads.wekloop.com/publisher-sdk](https://ads.wekloop.com/publisher-sdk)
+- **Publisher Console:** [https://business.wekloop.com/publisher-sdk](https://business.wekloop.com/publisher-sdk)
 - **Developer Docs:** [https://wekloop.com/developers/ads-sdk](https://wekloop.com/developers/ads-sdk)
 
 ## Installation
@@ -10,10 +10,17 @@ Official Web, TypeScript, and React SDK for the **WekLoop Ads Audience Network**
 npm install @wekloop/ads-sdk
 ```
 
-Or drop in the hosted script tag directly without a bundler:
+Or drop in the versioned hosted script tag with Subresource Integrity (SRI):
 ```html
-<script src="https://api.wekloop.com/v1/ads-sdk/wekloop-ads.js"></script>
+<script
+  src="https://api.wekloop.com/v1/ads-sdk/v/0.2.1/wekloop-ads.js"
+  integrity="sha384-REPLACE_WITH_X_CONTENT_SRI_HEADER"
+  crossorigin="anonymous"
+></script>
 ```
+You can fetch the current `X-Content-SRI` header directly from `GET https://api.wekloop.com/v1/ads-sdk/v/0.2.1/wekloop-ads.js`.
+
+For **Rewarded** placements, the SDK automatically calls `POST /v1/ads-sdk/reward-complete` before invoking `onReward`, returning a server-signed `rewardReceipt` that you can verify on your backend (or receive via your configured HTTPS SSV callback URL).
 
 ## Vanilla JS / TypeScript
 ```ts

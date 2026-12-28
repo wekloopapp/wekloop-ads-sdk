@@ -2,6 +2,8 @@ library wekloop_ads_sdk;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -21,6 +23,11 @@ class WekLoopAdCreative {
     this.headline,
     this.imageUrl,
     this.playbackUrl,
+    this.callToAction,
+    this.aspectRatio,
+    this.androidStoreUrl,
+    this.iosStoreUrl,
+    this.rewardDurationSeconds,
   });
 
   final String adUnitId;
@@ -33,11 +40,47 @@ class WekLoopAdCreative {
   final String caption;
   final String? imageUrl;
   final String? playbackUrl;
+  final String? callToAction;
+  final String? aspectRatio;
+  final String? androidStoreUrl;
+  final String? iosStoreUrl;
+  final int? rewardDurationSeconds;
   final String ctaLabel;
   final String destinationUrl;
 
+  /// Resolves the device-matched store URL (iOS prefers App Store, Android prefers Google Play).
+  String resolveDestinationUrl(TargetPlatform platform) {
+    final androidUrl = (androidStoreUrl ?? '').trim();
+    final iosUrl = (iosStoreUrl ?? '').trim();
+    if (platform == TargetPlatform.iOS) {
+      if (iosUrl.isNotEmpty) return iosUrl;
+      if (androidUrl.isNotEmpty) return androidUrl;
+      return destinationUrl;
+    }
+    if (androidUrl.isNotEmpty) return androidUrl;
+    if (iosUrl.isNotEmpty) return iosUrl;
+    return destinationUrl;
+  }
+
+  /// Returns `'App Store'` or `'Google Play'` when store URLs are configured.
+  String? resolveStoreName(TargetPlatform platform) {
+    final androidUrl = (androidStoreUrl ?? '').trim();
+    final iosUrl = (iosStoreUrl ?? '').trim();
+    if (androidUrl.isEmpty && iosUrl.isEmpty) return null;
+    final useIos =
+        platform == TargetPlatform.iOS ? iosUrl.isNotEmpty : androidUrl.isEmpty;
+    return useIos ? 'App Store' : 'Google Play';
+  }
+
   factory WekLoopAdCreative.fromResponse(Map<String, dynamic> json) {
     final c = Map<String, dynamic>.from(json['creative'] as Map? ?? const {});
+    final callToAction = c['callToAction'] as String?;
+    final rawCtaLabel = (c['ctaLabel'] as String?) ?? 'Learn More';
+    final normalizedCtaLabel =
+        rawCtaLabel.trim().toLowerCase() == 'download app' ||
+                callToAction == 'download_app'
+            ? 'Install Now'
+            : rawCtaLabel;
     return WekLoopAdCreative(
       adUnitId: (json['adUnitId'] as String?) ?? '',
       format: (json['format'] as String?) ?? 'banner',
@@ -49,7 +92,12 @@ class WekLoopAdCreative {
       caption: (c['caption'] as String?) ?? '',
       imageUrl: c['imageUrl'] as String?,
       playbackUrl: c['playbackUrl'] as String?,
-      ctaLabel: (c['ctaLabel'] as String?) ?? 'Learn More',
+      callToAction: callToAction,
+      aspectRatio: c['aspectRatio'] as String?,
+      androidStoreUrl: c['androidStoreUrl'] as String?,
+      iosStoreUrl: c['iosStoreUrl'] as String?,
+      rewardDurationSeconds: (c['rewardDurationSeconds'] as num?)?.round(),
+      ctaLabel: normalizedCtaLabel,
       destinationUrl: (c['destinationUrl'] as String?) ?? 'https://wekloop.com',
     );
   }
@@ -137,6 +185,18 @@ class WekLoopAdsSdk {
     _videoBuilder = videoBuilder;
   }
 
+  static String _detectClientPlatform() {
+    if (kIsWeb) return 'web';
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.iOS:
+        return 'ios';
+      case TargetPlatform.android:
+        return 'android';
+      default:
+        return 'other';
+    }
+  }
+
   static Future<Map<String, dynamic>> _post(
     String path,
     Map<String, dynamic> body,
@@ -151,6 +211,7 @@ class WekLoopAdsSdk {
           headers: {
             'Content-Type': 'application/json',
             'x-wekloop-sdk-key': key,
+            'x-wekloop-platform': _detectClientPlatform(),
           },
           body: jsonEncode(body),
         )
@@ -369,9 +430,15 @@ class _CachedAdEntry {
   bool get isValid => DateTime.now().difference(loadedAt) < _kPreloadTtl;
 }
 
-Future<void> _launchAdDestination(WekLoopAdCreative ad) async {
+Future<void> _launchAdDestination(
+  BuildContext context,
+  WekLoopAdCreative ad,
+) async {
+  final platform = Theme.of(context).platform;
   await WekLoopAdsSdk.recordClick(eventToken: ad.eventToken);
-  final uri = WekLoopAdsSdk._sanitizeDestinationUri(ad.destinationUrl);
+  final uri = WekLoopAdsSdk._sanitizeDestinationUri(
+    ad.resolveDestinationUrl(platform),
+  );
   if (uri != null) {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
@@ -388,108 +455,216 @@ void _precacheCreativeImage(BuildContext? context, WekLoopAdCreative ad) {
   }
 }
 
+double? _parseAspectRatioHint(String? raw) {
+  final trimmed = raw?.trim() ?? '';
+  if (trimmed.isEmpty) return null;
+  final parts = trimmed.split(':');
+  if (parts.length == 2) {
+    final w = double.tryParse(parts[0].trim());
+    final h = double.tryParse(parts[1].trim());
+    if (w != null && h != null && w > 0 && h > 0) {
+      return w / h;
+    }
+  }
+  final parsed = double.tryParse(trimmed);
+  if (parsed != null && parsed > 0) return parsed;
+  return null;
+}
+
+class _AdaptiveFullBleedImage extends StatefulWidget {
+  const _AdaptiveFullBleedImage({
+    required this.imageUrl,
+    required this.fallback,
+    this.aspectRatioHint,
+  });
+
+  final String imageUrl;
+  final Widget fallback;
+  final String? aspectRatioHint;
+
+  @override
+  State<_AdaptiveFullBleedImage> createState() =>
+      _AdaptiveFullBleedImageState();
+}
+
+class _AdaptiveFullBleedImageState extends State<_AdaptiveFullBleedImage> {
+  double? _resolvedAspectRatio;
+  ImageStream? _imageStream;
+  ImageStreamListener? _imageListener;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolveImageDimensions();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AdaptiveFullBleedImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imageUrl != widget.imageUrl) {
+      _detachImageListener();
+      _resolvedAspectRatio = null;
+      _resolveImageDimensions();
+    }
+  }
+
+  void _detachImageListener() {
+    if (_imageStream != null && _imageListener != null) {
+      _imageStream!.removeListener(_imageListener!);
+    }
+    _imageStream = null;
+    _imageListener = null;
+  }
+
+  void _resolveImageDimensions() {
+    final stream = NetworkImage(widget.imageUrl).resolve(const ImageConfiguration());
+    final listener = ImageStreamListener(
+      (ImageInfo info, bool _) {
+        final w = info.image.width.toDouble();
+        final h = info.image.height.toDouble();
+        if (mounted && w > 0 && h > 0) {
+          setState(() => _resolvedAspectRatio = w / h);
+        }
+      },
+      onError: (_, __) {},
+    );
+    _imageStream = stream;
+    _imageListener = listener;
+    stream.addListener(listener);
+  }
+
+  @override
+  void dispose() {
+    _detachImageListener();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = _resolvedAspectRatio ?? _parseAspectRatioHint(widget.aspectRatioHint);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final containerAr = constraints.maxHeight > 0
+            ? constraints.maxWidth / constraints.maxHeight
+            : (9 / 16);
+        final useLetterboxStage = ar != null
+            ? ((ar > containerAr ? ar / containerAr : containerAr / ar) > 1.35)
+            : containerAr < 1.0;
+
+        if (useLetterboxStage) {
+          final foreground = Image.network(
+            widget.imageUrl,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => widget.fallback,
+          );
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              const ColoredBox(color: Colors.black),
+              Image.network(
+                widget.imageUrl,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+              ClipRect(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                  child: const ColoredBox(color: Color(0x66000000)),
+                ),
+              ),
+              Padding(
+                padding: containerAr < 1.0
+                    ? const EdgeInsets.only(top: 56, bottom: 170)
+                    : EdgeInsets.zero,
+                child: Align(
+                  alignment: containerAr < 1.0
+                      ? const Alignment(0, -0.14)
+                      : Alignment.center,
+                  child: ar != null && ar > 0
+                      ? AspectRatio(aspectRatio: ar, child: foreground)
+                      : foreground,
+                ),
+              ),
+            ],
+          );
+        }
+
+        return Image.network(
+          widget.imageUrl,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => widget.fallback,
+        );
+      },
+    );
+  }
+}
+
 /// Full-bleed background stage for edge-to-edge Interstitial and Rewarded ads.
-class _FullBleedAdStage extends StatefulWidget {
+class _FullBleedAdStage extends StatelessWidget {
   const _FullBleedAdStage({
     required this.creative,
+    required this.muted,
     this.videoBuilder,
   });
 
   final WekLoopAdCreative creative;
+  final bool muted;
   final WekLoopVideoBuilder? videoBuilder;
 
-  @override
-  State<_FullBleedAdStage> createState() => _FullBleedAdStageState();
-}
-
-class _FullBleedAdStageState extends State<_FullBleedAdStage> {
-  bool _muted = true;
-
   Widget _buildBrandedBackdrop() {
-    final name = widget.creative.advertiserName.trim();
-    final initial = name.isNotEmpty ? name.substring(0, 1).toUpperCase() : 'W';
     return DecoratedBox(
       decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(0, -0.35),
-          radius: 1.15,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
           colors: [
-            Color(0xFF102A1E),
+            Color(0xFF0E1412),
             _kWekLoopObsidian,
           ],
         ),
       ),
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 160),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 84,
-                height: 84,
-                decoration: BoxDecoration(
-                  color: _kWekLoopAccent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: _kWekLoopAccent.withValues(alpha: 0.45),
-                    width: 1.5,
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  initial,
-                  style: const TextStyle(
-                    color: _kWekLoopAccent,
-                    fontSize: 38,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              if (widget.creative.isTestMode) ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      child: creative.isTestMode
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 140),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: const Color(0x26FFB800),
-                    borderRadius: BorderRadius.circular(99),
-                    border: Border.all(color: const Color(0x66FFB800)),
+                    color: Colors.black.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(4),
                   ),
                   child: const Text(
-                    'TEST MODE · NON-BILLABLE',
+                    'Test Mode',
                     style: TextStyle(
                       color: Color(0xFFFFB800),
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.8,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-              ],
-            ],
-          ),
-        ),
-      ),
+              ),
+            )
+          : const SizedBox.shrink(),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final ad = widget.creative;
+    final ad = creative;
     final videoUrl = WekLoopAdsSdk._sanitizeHttpsUrl(ad.playbackUrl) ?? '';
     final posterUrl = WekLoopAdsSdk._sanitizeHttpsUrl(ad.imageUrl) ?? '';
-    final builder = widget.videoBuilder ?? WekLoopAdsSdk.videoBuilder;
+    final builder = videoBuilder ?? WekLoopAdsSdk.videoBuilder;
     final hasVideo = videoUrl.isNotEmpty && builder != null;
     final hasPoster = posterUrl.isNotEmpty;
 
     Widget media;
     if (hasVideo) {
-      media = builder(context, videoUrl, hasPoster ? posterUrl : null, _muted);
+      media = builder(context, videoUrl, hasPoster ? posterUrl : null, muted);
     } else if (hasPoster) {
-      media = Image.network(
-        posterUrl,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _buildBrandedBackdrop(),
+      media = _AdaptiveFullBleedImage(
+        imageUrl: posterUrl,
+        aspectRatioHint: ad.aspectRatio,
+        fallback: _buildBrandedBackdrop(),
       );
     } else {
       media = _buildBrandedBackdrop();
@@ -499,15 +674,15 @@ class _FullBleedAdStageState extends State<_FullBleedAdStage> {
       fit: StackFit.expand,
       children: [
         media,
-        // Top scrim so close/countdown controls stay legible on any creative.
+        // Subtle top scrim so close/countdown/mute controls stay legible without dimming center video.
         const IgnorePointer(
           child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
-                end: Alignment(0, -0.35),
+                end: Alignment(0, -0.45),
                 colors: [
-                  Color(0xB8000000),
+                  Color(0x99000000),
                   Color(0x00000000),
                 ],
               ),
@@ -519,147 +694,214 @@ class _FullBleedAdStageState extends State<_FullBleedAdStage> {
           child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                begin: Alignment(0, 0.05),
+                begin: Alignment(0, 0.25),
                 end: Alignment.bottomCenter,
                 colors: [
                   Color(0x00000000),
-                  Color(0xD909090B),
-                  Color(0xFA09090B),
+                  Color(0xB3000000),
+                  Color(0xE6000000),
                 ],
               ),
             ),
           ),
         ),
-        if (hasVideo)
-          Positioned(
-            top: MediaQuery.paddingOf(context).top + 58,
-            right: 16,
-            child: Material(
-              color: const Color(0x99000000),
-              shape: const CircleBorder(),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () => setState(() => _muted = !_muted),
-                child: Padding(
-                  padding: const EdgeInsets.all(9),
-                  child: Icon(
-                    _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                    size: 18,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-          ),
       ],
     );
   }
 }
 
 Widget _buildAdvertiserFooter(BuildContext context, WekLoopAdCreative ad) {
-  final name = ad.advertiserName.trim();
-  final initial = name.isNotEmpty ? name.substring(0, 1).toUpperCase() : 'W';
+  const textShadows = [
+    Shadow(color: Colors.black54, blurRadius: 5, offset: Offset(0, 1)),
+  ];
+  final advertiserName = ad.advertiserName.trim();
+  final trimmedHeadline = (ad.headline ?? '').trim();
+  final showHeadline = trimmedHeadline.isNotEmpty &&
+      trimmedHeadline.toLowerCase() != advertiserName.toLowerCase();
+  final trimmedCaption = ad.caption.trim();
+
+  final ctaLower = ad.ctaLabel.trim().toLowerCase();
+  final destLower = ad.destinationUrl.trim().toLowerCase();
+  final isWhatsApp = ad.callToAction == 'chat_on_whatsapp' ||
+      destLower.contains('wa.me') ||
+      destLower.contains('whatsapp.com');
+  final isCall =
+      ad.callToAction == 'call_now' || destLower.startsWith('tel:');
+  final isAppInstall =
+      ad.callToAction == 'download_app' || ctaLower.contains('install');
+
+  final buttonBg = isWhatsApp ? const Color(0xFF25D366) : Colors.white;
+  final buttonFg =
+      isWhatsApp ? const Color(0xFF0B141A) : const Color(0xFF0B1115);
+  final IconData? leadingIcon = isWhatsApp
+      ? Icons.chat_rounded
+      : isCall
+          ? Icons.call_rounded
+          : isAppInstall
+              ? Icons.download_rounded
+              : null;
+
   return SafeArea(
     top: false,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: _kWekLoopAccent.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: _kWekLoopAccent.withValues(alpha: 0.4),
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  initial,
-                  style: const TextStyle(
-                    color: _kWekLoopAccent,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      ad.advertiserName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFFA1A1AA),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      ad.headline ?? ad.advertiserName,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        height: 1.2,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          Text(
+            advertiserName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              shadows: textShadows,
+            ),
           ),
-          if (ad.caption.trim().isNotEmpty) ...[
-            const SizedBox(height: 10),
+          if (showHeadline) ...[
+            const SizedBox(height: 5),
             Text(
-              ad.caption,
-              maxLines: 3,
+              trimmedHeadline,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: Color(0xFFD4D4D8),
-                fontSize: 13.5,
-                height: 1.4,
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                shadows: textShadows,
               ),
             ),
           ],
-          const SizedBox(height: 16),
+          if (trimmedCaption.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              trimmedCaption,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.86),
+                fontSize: 13,
+                height: 1.35,
+                shadows: textShadows,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Builder(
+            builder: (context) {
+              final storeName = ad.resolveStoreName(Theme.of(context).platform);
+              final isIosStore = storeName == 'App Store';
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      'Sponsored',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.92),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (storeName != null) ...[
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 5),
+                      child: Text(
+                        '·',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.78),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          shadows: textShadows,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      isIosStore ? Icons.apple_rounded : Icons.shop_rounded,
+                      size: 12.5,
+                      color: Colors.white.withValues(alpha: 0.9),
+                    ),
+                    const SizedBox(width: 3),
+                    Flexible(
+                      child: Text(
+                        storeName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.88),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          shadows: textShadows,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (ad.isTestMode) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: const Text(
+                        'Test Ad',
+                        style: TextStyle(
+                          color: Color(0xFFFFB800),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 10),
           SizedBox(
-            height: 50,
-            child: ElevatedButton(
-              onPressed: () => _launchAdDestination(ad),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _kWekLoopAccent,
-                foregroundColor: _kWekLoopAccentInk,
+            width: double.infinity,
+            height: 44,
+            child: FilledButton(
+              onPressed: () => _launchAdDestination(context, ad),
+              style: FilledButton.styleFrom(
+                backgroundColor: buttonBg,
+                foregroundColor: buttonFg,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(10),
                 ),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    ad.ctaLabel,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.2,
+                  if (leadingIcon != null) ...[
+                    Icon(leadingIcon, size: 17),
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(
+                    child: Text(
+                      ad.ctaLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  const Icon(Icons.arrow_forward_rounded, size: 18),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.chevron_right_rounded, size: 18),
                 ],
               ),
             ),
@@ -820,10 +1062,11 @@ class _WekLoopAdSlotState extends State<WekLoopAdSlot>
     final closeColor = widget.darkMode ? const Color(0xFFA1A1AA) : const Color(0xFF71717A);
 
     final badgeText = ad.isTestMode
-        ? 'TEST AD · WekLoop Ads'
+        ? 'Test Ad'
         : 'Sponsored · ${ad.advertiserName}';
 
     if (ad.format == 'native_card') {
+      final trimmedHeadline = (ad.headline ?? '').trim();
       return Container(
         decoration: BoxDecoration(
           color: bg,
@@ -850,32 +1093,48 @@ class _WekLoopAdSlotState extends State<WekLoopAdSlot>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        badgeText.toUpperCase(),
-                        style: const TextStyle(
-                          color: _kWekLoopAccent,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.4,
+                        badgeText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: sub,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        ad.headline ?? ad.advertiserName,
-                        style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(ad.caption, style: TextStyle(color: sub, fontSize: 12.5)),
+                      if (trimmedHeadline.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          trimmedHeadline,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                      if (ad.caption.trim().isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          ad.caption,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: sub, fontSize: 12.5),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       SizedBox(
                         width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: () => _launchAdDestination(ad),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _kWekLoopAccent,
-                            foregroundColor: _kWekLoopAccentInk,
+                        height: 40,
+                        child: FilledButton(
+                          onPressed: () => _launchAdDestination(context, ad),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: widget.darkMode ? Colors.white : const Color(0xFF09090B),
+                            foregroundColor: widget.darkMode ? const Color(0xFF0B1115) : Colors.white,
                             elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                           ),
-                          child: Text(ad.ctaLabel, style: const TextStyle(fontWeight: FontWeight.w800)),
+                          child: Text(ad.ctaLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
                         ),
                       ),
                     ],
@@ -934,23 +1193,7 @@ class _WekLoopAdSlotState extends State<WekLoopAdSlot>
                       width: 42,
                       height: 42,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: _kWekLoopAccent.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        alignment: Alignment.center,
-                        child: const Text(
-                          'W',
-                          style: TextStyle(
-                            color: _kWekLoopAccent,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ),
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -961,14 +1204,13 @@ class _WekLoopAdSlotState extends State<WekLoopAdSlot>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        badgeText.toUpperCase(),
+                        badgeText,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: _kWekLoopAccent,
-                          fontSize: 9,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.3,
+                        style: TextStyle(
+                          color: sub,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       Text(
@@ -988,11 +1230,11 @@ class _WekLoopAdSlotState extends State<WekLoopAdSlot>
                   ),
                 ),
                 const SizedBox(width: 8),
-                ElevatedButton(
-                  onPressed: () => _launchAdDestination(ad),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _kWekLoopAccent,
-                    foregroundColor: _kWekLoopAccentInk,
+                FilledButton(
+                  onPressed: () => _launchAdDestination(context, ad),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: widget.darkMode ? Colors.white : const Color(0xFF09090B),
+                    foregroundColor: widget.darkMode ? const Color(0xFF0B1115) : Colors.white,
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                     minimumSize: const Size(0, 34),
@@ -1002,7 +1244,7 @@ class _WekLoopAdSlotState extends State<WekLoopAdSlot>
                   ),
                   child: Text(
                     ad.ctaLabel,
-                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
                   ),
                 ),
               ],
@@ -1123,6 +1365,7 @@ class _InterstitialFullScreenState extends State<_InterstitialFullScreen>
   Timer? _impTimer;
   bool _isResumed = true;
   bool _impSent = false;
+  bool _muted = false;
 
   @override
   void initState() {
@@ -1179,6 +1422,9 @@ class _InterstitialFullScreenState extends State<_InterstitialFullScreen>
     final ad = widget.creative;
     final canClose = _secondsLeft <= 0;
     final progress = ((_totalSeconds - _secondsLeft) / _totalSeconds).clamp(0.0, 1.0);
+    final videoUrl = WekLoopAdsSdk._sanitizeHttpsUrl(ad.playbackUrl) ?? '';
+    final builder = widget.videoBuilder ?? WekLoopAdsSdk.videoBuilder;
+    final hasVideo = videoUrl.isNotEmpty && builder != null;
 
     return PopScope(
       canPop: canClose,
@@ -1189,9 +1435,10 @@ class _InterstitialFullScreenState extends State<_InterstitialFullScreen>
           children: [
             _FullBleedAdStage(
               creative: ad,
+              muted: _muted,
               videoBuilder: widget.videoBuilder,
             ),
-            // Top bar: label pill + circular countdown / close ×
+            // Top bar: optional Test Ad pill + neatly aligned mute & close/countdown
             Positioned(
               top: 0,
               left: 0,
@@ -1203,60 +1450,88 @@ class _InterstitialFullScreenState extends State<_InterstitialFullScreen>
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: const Color(0x99000000),
-                          borderRadius: BorderRadius.circular(99),
-                          border: Border.all(color: Colors.white12),
-                        ),
-                        child: Text(
-                          ad.isTestMode ? 'TEST AD · WEKLOOP' : 'SPONSORED · WEKLOOP',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.6,
+                      if (ad.isTestMode)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(4),
                           ),
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: canClose ? () => Navigator.of(context).pop() : null,
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: const BoxDecoration(
-                            color: Color(0xB3000000),
-                            shape: BoxShape.circle,
+                          child: const Text(
+                            'Test Ad',
+                            style: TextStyle(
+                              color: Color(0xFFFFB800),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                          child: canClose
-                              ? const Icon(Icons.close_rounded, color: Colors.white, size: 20)
-                              : Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    SizedBox(
-                                      width: 32,
-                                      height: 32,
-                                      child: CircularProgressIndicator(
-                                        value: progress,
-                                        strokeWidth: 2.5,
-                                        backgroundColor: Colors.white24,
-                                        valueColor: const AlwaysStoppedAnimation<Color>(
-                                          _kWekLoopAccent,
-                                        ),
-                                      ),
-                                    ),
-                                    Text(
-                                      '$_secondsLeft',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ],
+                        )
+                      else
+                        const SizedBox.shrink(),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (hasVideo) ...[
+                            Material(
+                              color: const Color(0x99000000),
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: () => setState(() => _muted = !_muted),
+                                child: SizedBox(
+                                  width: 36,
+                                  height: 36,
+                                  child: Icon(
+                                    _muted
+                                        ? Icons.volume_off_rounded
+                                        : Icons.volume_up_rounded,
+                                    color: Colors.white,
+                                    size: 18,
+                                  ),
                                 ),
-                        ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          GestureDetector(
+                            onTap: canClose ? () => Navigator.of(context).pop() : null,
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              decoration: const BoxDecoration(
+                                color: Color(0xB3000000),
+                                shape: BoxShape.circle,
+                              ),
+                              child: canClose
+                                  ? const Icon(Icons.close_rounded, color: Colors.white, size: 20)
+                                  : Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        SizedBox(
+                                          width: 32,
+                                          height: 32,
+                                          child: CircularProgressIndicator(
+                                            value: progress,
+                                            strokeWidth: 2.5,
+                                            backgroundColor: Colors.white24,
+                                            valueColor: const AlwaysStoppedAnimation<Color>(
+                                              _kWekLoopAccent,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          '$_secondsLeft',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -1398,13 +1673,26 @@ class _RewardedFullScreen extends StatefulWidget {
 
 class _RewardedFullScreenState extends State<_RewardedFullScreen>
     with WidgetsBindingObserver {
-  static const int _totalSeconds = 5;
+  int get _totalSeconds {
+    final serverSeconds = widget.creative.rewardDurationSeconds;
+    if (serverSeconds != null && serverSeconds > 0) {
+      return serverSeconds.clamp(5, 30);
+    }
+    if (widget.creative.isTestMode) return 5;
+    final videoUrl =
+        WekLoopAdsSdk._sanitizeHttpsUrl(widget.creative.playbackUrl) ?? '';
+    final hasVideo = videoUrl.isNotEmpty &&
+        (widget.videoBuilder ?? WekLoopAdsSdk.videoBuilder) != null;
+    return hasVideo ? 15 : 10;
+  }
+
   int _elapsedSeconds = 0;
   bool _rewardGranted = false;
   bool _verifyingReward = false;
   bool _impSent = false;
   bool _isResumed = true;
   bool _showExitPrompt = false;
+  bool _muted = false;
   late final DateTime _openedAt;
   Timer? _timer;
   Timer? _impTimer;
@@ -1437,9 +1725,10 @@ class _RewardedFullScreenState extends State<_RewardedFullScreen>
     if (_verifyingReward || _rewardGranted) return;
     setState(() => _verifyingReward = true);
     final watchMs = DateTime.now().difference(_openedAt).inMilliseconds;
+    final minMs = _totalSeconds * 1000;
     final res = await WekLoopAdsSdk.recordRewardComplete(
       eventToken: widget.creative.eventToken,
-      watchDurationMs: watchMs < 5000 ? 5000 : watchMs,
+      watchDurationMs: watchMs < minMs ? minMs : watchMs,
       deviceId: widget.deviceId,
     );
     if (!mounted) return;
@@ -1512,6 +1801,9 @@ class _RewardedFullScreenState extends State<_RewardedFullScreen>
     final ad = widget.creative;
     final remaining = (_totalSeconds - _elapsedSeconds).clamp(0, _totalSeconds);
     final progress = (_elapsedSeconds / _totalSeconds).clamp(0.0, 1.0);
+    final videoUrl = WekLoopAdsSdk._sanitizeHttpsUrl(ad.playbackUrl) ?? '';
+    final builder = widget.videoBuilder ?? WekLoopAdsSdk.videoBuilder;
+    final hasVideo = videoUrl.isNotEmpty && builder != null;
     final statusLabel = _rewardGranted
         ? 'Reward unlocked'
         : _verifyingReward
@@ -1534,9 +1826,10 @@ class _RewardedFullScreenState extends State<_RewardedFullScreen>
           children: [
             _FullBleedAdStage(
               creative: ad,
+              muted: _muted,
               videoBuilder: widget.videoBuilder,
             ),
-            // Top progress bar + status pill + close ×
+            // Top progress bar + status pill + mute/close
             Positioned(
               top: 0,
               left: 0,
@@ -1546,11 +1839,32 @@ class _RewardedFullScreenState extends State<_RewardedFullScreen>
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 3,
-                      backgroundColor: Colors.white12,
-                      valueColor: const AlwaysStoppedAnimation<Color>(_kWekLoopAccent),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: SizedBox(
+                          height: 3,
+                          width: double.infinity,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              const ColoredBox(color: Color(0x38FFFFFF)),
+                              TweenAnimationBuilder<double>(
+                                tween: Tween<double>(end: progress),
+                                duration: const Duration(milliseconds: 950),
+                                curve: Curves.linear,
+                                builder: (_, animatedValue, __) =>
+                                    FractionallySizedBox(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: animatedValue.clamp(0.0, 1.0),
+                                  child: const ColoredBox(color: Color(0xB8FFFFFF)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -1563,64 +1877,68 @@ class _RewardedFullScreenState extends State<_RewardedFullScreen>
                               runSpacing: 6,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: _rewardGranted
-                                        ? _kWekLoopAccent.withValues(alpha: 0.22)
-                                        : const Color(0x99000000),
-                                    borderRadius: BorderRadius.circular(99),
-                                    border: Border.all(
-                                      color: _rewardGranted
-                                          ? _kWekLoopAccent.withValues(alpha: 0.55)
-                                          : Colors.white12,
-                                    ),
-                                  ),
-                                  child: Row(
+                                if (_rewardGranted)
+                                  const Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      if (_rewardGranted) ...[
-                                        const Icon(
-                                          Icons.check_circle_rounded,
-                                          size: 13,
-                                          color: _kWekLoopAccent,
-                                        ),
-                                        const SizedBox(width: 5),
-                                      ],
+                                      Icon(
+                                        Icons.check_circle_rounded,
+                                        size: 14,
+                                        color: _kWekLoopAccent,
+                                      ),
+                                      SizedBox(width: 5),
                                       Text(
-                                        statusLabel,
+                                        'Reward unlocked',
                                         style: TextStyle(
-                                          color: _rewardGranted
-                                              ? _kWekLoopAccent
-                                              : Colors.white,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          shadows: [
+                                            Shadow(
+                                              color: Colors.black54,
+                                              blurRadius: 4,
+                                              offset: Offset(0, 1),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ],
-                                  ),
-                                ),
-                                if (ad.isTestMode)
+                                  )
+                                else
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
+                                      horizontal: 10,
                                       vertical: 5,
                                     ),
                                     decoration: BoxDecoration(
                                       color: const Color(0x99000000),
                                       borderRadius: BorderRadius.circular(99),
-                                      border: Border.all(color: const Color(0x66FFB800)),
+                                    ),
+                                    child: Text(
+                                      statusLabel,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                if (ad.isTestMode)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.45),
+                                      borderRadius: BorderRadius.circular(4),
                                     ),
                                     child: const Text(
-                                      'TEST MODE',
+                                      'Test Ad',
                                       style: TextStyle(
                                         color: Color(0xFFFFB800),
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.5,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ),
@@ -1628,23 +1946,48 @@ class _RewardedFullScreenState extends State<_RewardedFullScreen>
                             ),
                           ),
                           const SizedBox(width: 8),
-                          GestureDetector(
-                            onTap: _handleCloseTap,
-                            child: Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: _rewardGranted
-                                    ? _kWekLoopAccent
-                                    : const Color(0xB3000000),
-                                shape: BoxShape.circle,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (hasVideo) ...[
+                                Material(
+                                  color: const Color(0x99000000),
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: () => setState(() => _muted = !_muted),
+                                    child: SizedBox(
+                                      width: 36,
+                                      height: 36,
+                                      child: Icon(
+                                        _muted
+                                            ? Icons.volume_off_rounded
+                                            : Icons.volume_up_rounded,
+                                        color: Colors.white,
+                                        size: 18,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              GestureDetector(
+                                onTap: _handleCloseTap,
+                                child: Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0x99000000),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.close_rounded,
+                                    color: Colors.white,
+                                    size: 20,
+                                  ),
+                                ),
                               ),
-                              child: Icon(
-                                Icons.close_rounded,
-                                color: _rewardGranted ? _kWekLoopAccentInk : Colors.white,
-                                size: 20,
-                              ),
-                            ),
+                            ],
                           ),
                         ],
                       ),

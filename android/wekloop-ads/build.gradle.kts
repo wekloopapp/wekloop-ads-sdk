@@ -64,7 +64,7 @@ afterEvaluate {
                         }
                     }
                     scm {
-                        connection.set("scm:git:git://github.com/wekloopapp/wekloop-ads-sdk.git")
+                        connection.set("scm:git:https://github.com/wekloopapp/wekloop-ads-sdk.git")
                         developerConnection.set("scm:git:ssh://github.com/wekloopapp/wekloop-ads-sdk.git")
                         url.set("https://github.com/wekloopapp/wekloop-ads-sdk")
                     }

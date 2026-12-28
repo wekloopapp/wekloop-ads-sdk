@@ -15,6 +15,7 @@ public struct WekLoopAdSlotView: View {
     @State private var impressionSent = false
     @State private var isMuted = true
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(
         adUnitId: String,
@@ -32,10 +33,11 @@ public struct WekLoopAdSlotView: View {
         Group {
             if let ad = creative {
                 adCard(for: ad)
-                    .task(id: ad.eventToken) {
+                    .task(id: "\(ad.eventToken)-\(scenePhase == .active)") {
+                        guard scenePhase == .active, !impressionSent else { return }
                         let minMs = (ad.format == .fullScreen || ad.format == .rewarded) ? 1500 : 1000
                         try? await Task.sleep(nanoseconds: UInt64(minMs) * 1_000_000)
-                        if !Task.isCancelled && !impressionSent {
+                        if !Task.isCancelled && scenePhase == .active && !impressionSent {
                             impressionSent = true
                             await WekLoopAdsSdk.recordImpression(
                                 eventToken: ad.eventToken,
@@ -102,7 +104,7 @@ public struct WekLoopAdSlotView: View {
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(darkMode ? Color.white.opacity(0.12) : Color.black.opacity(0.08)))
         } else {
             HStack(spacing: 10) {
-                if let img = ad.imageUrl, let url = URL(string: img) {
+                if let img = WekLoopAdsSdk.sanitizeHttpsUrl(ad.imageUrl), let url = URL(string: img) {
                     AsyncImage(url: url) { image in
                         image.resizable().scaledToFill()
                     } placeholder: {
@@ -147,7 +149,7 @@ public struct WekLoopAdSlotView: View {
 
     @ViewBuilder
     private func mediaHeader(for ad: WekLoopAdCreative, height: CGFloat) -> some View {
-        if let playback = ad.playbackUrl, let videoUrl = URL(string: playback) {
+        if let playback = WekLoopAdsSdk.sanitizeHttpsUrl(ad.playbackUrl), let videoUrl = URL(string: playback) {
             ZStack(alignment: .bottomTrailing) {
                 WekLoopLoopingVideoView(url: videoUrl, isMuted: isMuted)
                     .frame(height: height)
@@ -166,7 +168,7 @@ public struct WekLoopAdSlotView: View {
                 }
                 .padding(8)
             }
-        } else if let img = ad.imageUrl, let url = URL(string: img) {
+        } else if let img = WekLoopAdsSdk.sanitizeHttpsUrl(ad.imageUrl), let url = URL(string: img) {
             AsyncImage(url: url) { image in
                 image.resizable().scaledToFill()
             } placeholder: {
@@ -182,7 +184,7 @@ public struct WekLoopAdSlotView: View {
         Task {
             await WekLoopAdsSdk.recordClick(eventToken: ad.eventToken)
         }
-        if let url = URL(string: ad.destinationUrl), url.scheme == "https" || url.scheme == "tel" {
+        if let url = WekLoopAdsSdk.sanitizeDestinationUrl(ad.destinationUrl) {
             openURL(url)
         }
     }
@@ -212,6 +214,15 @@ private struct WekLoopLoopingVideoView: UIViewRepresentable {
 
     func updateUIView(_ uiView: PlayerContainerView, context: Context) {
         context.coordinator.player?.isMuted = isMuted
+    }
+
+    static func dismantleUIView(_ uiView: PlayerContainerView, coordinator: Coordinator) {
+        coordinator.player?.pause()
+        coordinator.player?.removeAllItems()
+        coordinator.looper?.disableLooping()
+        coordinator.looper = nil
+        coordinator.player = nil
+        uiView.playerLayer.player = nil
     }
 
     final class Coordinator {

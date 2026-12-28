@@ -33,20 +33,31 @@ export function WekLoopAdSlot({
     if (!el || !apiKey || !adUnitId) return;
 
     let cancelled = false;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    let cleanupFn = null;
+
     WekLoopAds.init({ apiKey, apiBaseUrl, country });
     void WekLoopAds.mount(el, {
       adUnitId,
       format,
       theme,
       country,
+      signal: controller ? controller.signal : undefined,
+      onCleanup: (fn) => {
+        if (cancelled) {
+          fn?.();
+        } else {
+          cleanupFn = fn;
+        }
+      },
       onFill: (data) => {
         if (!cancelled) callbacksRef.current.onFill?.(data);
       },
       onNoFill: (reason, shouldFallback) => {
         if (!cancelled) callbacksRef.current.onNoFill?.(reason, shouldFallback);
       },
-      onClose: () => {
-        if (!cancelled) callbacksRef.current.onClose?.();
+      onClose: (rewardEarned) => {
+        if (!cancelled) callbacksRef.current.onClose?.(rewardEarned);
       },
       onReward: (reward) => {
         if (!cancelled) callbacksRef.current.onReward?.(reward);
@@ -55,8 +66,15 @@ export function WekLoopAdSlot({
 
     return () => {
       cancelled = true;
+      controller?.abort();
+      cleanupFn?.();
+      cleanupFn = null;
       if (el) {
-        el.innerHTML = '';
+        if (typeof el.replaceChildren === 'function') {
+          el.replaceChildren();
+        } else {
+          el.textContent = '';
+        }
       }
     };
   }, [apiKey, adUnitId, format, theme, country, apiBaseUrl]);

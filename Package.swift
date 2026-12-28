@@ -15,7 +15,10 @@ let package = Package(
     targets: [
         .target(
             name: "WekLoopAds",
-            path: "ios/Sources/WekLoopAds"
+            path: "ios/Sources/WekLoopAds",
+            resources: [
+                .copy("PrivacyInfo.xcprivacy")
+            ]
         )
     ]
 )

@@ -1,6 +1,6 @@
 name: wekloop_ads_sdk
 description: Official Flutter SDK for the WekLoop Ads Audience Network — Banner, In-Feed, Full Screen, and Rewarded ads with ZMW Mobile Money payouts.
-version: 0.3.0
+version: 0.3.1
 homepage: https://wekloop.com/developers/ads-sdk
 repository: https://github.com/wekloopapp/wekloop-ads-sdk
 issue_tracker: https://github.com/wekloopapp/wekloop-ads-sdk/issues

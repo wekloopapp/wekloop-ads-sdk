@@ -82,8 +82,12 @@
           onFill: function (data) { log({ status: 'FILLED', data: data }); },
           onNoFill: function (reason, fallback) {
             log({ status: 'NO_FILL', reason: reason, shouldFallback: fallback });
-            document.getElementById('ad-slot').innerHTML =
-              '<div style="padding:12px;border:1px dashed #475569;border-radius:10px;color:#94a3b8;font-size:13px;">No WekLoop fill (' + reason + ') → trigger custom fallback (' + fallback + ').</div>';
+            var slot = document.getElementById('ad-slot');
+            slot.replaceChildren();
+            var box = document.createElement('div');
+            box.style.cssText = 'padding:12px;border:1px dashed #475569;border-radius:10px;color:#94a3b8;font-size:13px;';
+            box.textContent = 'No WekLoop fill (' + String(reason) + ') → trigger custom fallback (' + String(fallback) + ').';
+            slot.appendChild(box);
           },
         });
       }

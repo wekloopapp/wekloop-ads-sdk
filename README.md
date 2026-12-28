@@ -2,7 +2,7 @@
 
 Official ad monetization SDK suite for Android, iOS, Cross-Platform (Flutter), Web, and React — connecting apps and websites across Zambia and Africa to WekLoop Ads demand paid in Zambian Kwacha (ZMW).
 
-- **Self-serve console:** [https://ads.wekloop.com/publisher-sdk](https://ads.wekloop.com/publisher-sdk)
+- **Self-serve console:** [https://business.wekloop.com/publisher-sdk](https://business.wekloop.com/publisher-sdk)
 - **Public developer docs:** [https://wekloop.com/developers/ads-sdk](https://wekloop.com/developers/ads-sdk)
 - **AI-readable full spec (`llms-full.txt`):** [https://wekloop.com/llms-full.txt](https://wekloop.com/llms-full.txt)
 - **Release & publishing guide:** [PUBLISHING.md](./PUBLISHING.md)

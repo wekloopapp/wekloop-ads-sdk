@@ -14,6 +14,8 @@ library wekloop_ads_video;
 //     videoBuilder: WekLoopNativeVideoPlayer.builder,
 //   );
 
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
@@ -53,35 +55,93 @@ class _WekLoopNativeVideoPlayerState extends State<WekLoopNativeVideoPlayer> {
   VideoPlayerController? _controller;
   bool _ready = false;
   bool _failed = false;
+  double? _posterAspectRatio;
+  ImageStream? _posterStream;
+  ImageStreamListener? _posterListener;
 
   @override
   void initState() {
     super.initState();
+    _resolvePosterDimensions();
     _initController();
   }
 
+  String? _validHttpsUrl(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        uri.scheme.toLowerCase() != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    return uri.toString();
+  }
+
+  void _detachPosterListener() {
+    if (_posterStream != null && _posterListener != null) {
+      _posterStream!.removeListener(_posterListener!);
+    }
+    _posterStream = null;
+    _posterListener = null;
+  }
+
+  void _resolvePosterDimensions() {
+    _detachPosterListener();
+    final posterUrl = _validHttpsUrl(widget.posterUrl);
+    if (posterUrl == null) {
+      _posterAspectRatio = null;
+      return;
+    }
+    final stream = NetworkImage(posterUrl).resolve(const ImageConfiguration());
+    final listener = ImageStreamListener(
+      (ImageInfo info, bool _) {
+        final w = info.image.width.toDouble();
+        final h = info.image.height.toDouble();
+        if (mounted && w > 0 && h > 0) {
+          setState(() => _posterAspectRatio = w / h);
+        }
+      },
+      onError: (_, __) {},
+    );
+    _posterStream = stream;
+    _posterListener = listener;
+    stream.addListener(listener);
+  }
+
   Future<void> _initController() async {
-    final uri = Uri.tryParse(widget.playbackUrl.trim());
-    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+    final validUrl = _validHttpsUrl(widget.playbackUrl);
+    if (validUrl == null) {
       if (mounted) setState(() => _failed = true);
       return;
     }
 
-    final controller = VideoPlayerController.networkUrl(uri);
+    final controller = VideoPlayerController.networkUrl(Uri.parse(validUrl));
     _controller = controller;
 
     try {
       await controller.initialize();
+      if (!mounted || _controller != controller) {
+        await controller.dispose();
+        return;
+      }
       await controller.setLooping(true);
       await controller.setVolume(widget.muted ? 0.0 : 1.0);
       await controller.play();
-      if (!mounted) return;
+      if (!mounted || _controller != controller) {
+        await controller.dispose();
+        return;
+      }
       setState(() {
         _ready = true;
         _failed = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || _controller != controller) {
+        await controller.dispose();
+        return;
+      }
       setState(() => _failed = true);
     }
   }
@@ -89,6 +149,10 @@ class _WekLoopNativeVideoPlayerState extends State<WekLoopNativeVideoPlayer> {
   @override
   void didUpdateWidget(covariant WekLoopNativeVideoPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.posterUrl != widget.posterUrl) {
+      _posterAspectRatio = null;
+      _resolvePosterDimensions();
+    }
     if (oldWidget.playbackUrl != widget.playbackUrl) {
       final prev = _controller;
       _controller = null;
@@ -105,49 +169,144 @@ class _WekLoopNativeVideoPlayerState extends State<WekLoopNativeVideoPlayer> {
 
   @override
   void dispose() {
+    _detachPosterListener();
     _controller?.dispose();
     super.dispose();
   }
 
-  Widget _buildPosterFallback() {
-    final poster = widget.posterUrl?.trim() ?? '';
-    if (poster.isNotEmpty) {
-      return Image.network(
-        poster,
-        fit: BoxFit.cover,
-        width: double.infinity,
-        height: double.infinity,
+  Widget _buildAdaptiveMediaStage({
+    required BoxConstraints constraints,
+    required double? mediaAspectRatio,
+    required Widget child,
+    required String? validPosterUrl,
+  }) {
+    final containerAr = constraints.maxHeight > 0
+        ? constraints.maxWidth / constraints.maxHeight
+        : (9 / 16);
+    final useLetterboxStage = mediaAspectRatio != null
+        ? (mediaAspectRatio > 1.05 && containerAr < 1.0) ||
+            (mediaAspectRatio < 0.95 && containerAr > 1.15)
+        : containerAr < 1.0;
+
+    if (useLetterboxStage) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          const ColoredBox(color: Colors.black),
+          if (validPosterUrl != null) ...[
+            Image.network(
+              validPosterUrl,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+            ),
+            ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                child: const ColoredBox(color: Color(0x66000000)),
+              ),
+            ),
+          ],
+          Center(
+            child: mediaAspectRatio != null && mediaAspectRatio > 0
+                ? AspectRatio(aspectRatio: mediaAspectRatio, child: child)
+                : child,
+          ),
+        ],
+      );
+    }
+
+    return child;
+  }
+
+  Widget _buildPosterFallback(BoxConstraints constraints, String? validPosterUrl) {
+    if (validPosterUrl != null) {
+      final containerAr = constraints.maxHeight > 0
+          ? constraints.maxWidth / constraints.maxHeight
+          : (9 / 16);
+      final useLetterboxStage = _posterAspectRatio != null
+          ? (_posterAspectRatio! > 1.05 && containerAr < 1.0) ||
+              (_posterAspectRatio! < 0.95 && containerAr > 1.15)
+          : containerAr < 1.0;
+
+      return _buildAdaptiveMediaStage(
+        constraints: constraints,
+        mediaAspectRatio: _posterAspectRatio,
+        validPosterUrl: validPosterUrl,
+        child: Image.network(
+          validPosterUrl,
+          fit: useLetterboxStage ? BoxFit.contain : BoxFit.cover,
+          width: useLetterboxStage ? null : double.infinity,
+          height: useLetterboxStage ? null : double.infinity,
+          errorBuilder: (_, __, ___) => const ColoredBox(
+            color: Color(0xFF0B0F14),
+            child: Center(
+              child: Icon(
+                Icons.play_circle_outline_rounded,
+                color: Colors.white54,
+                size: 36,
+              ),
+            ),
+          ),
+        ),
       );
     }
     return const ColoredBox(
       color: Color(0xFF0B0F14),
       child: Center(
-        child: Icon(Icons.play_circle_outline_rounded, color: Colors.white54, size: 36),
+        child: Icon(
+          Icons.play_circle_outline_rounded,
+          color: Colors.white54,
+          size: 36,
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final controller = _controller;
-    if (_failed || !_ready || controller == null) {
-      return _buildPosterFallback();
-    }
+    final validPosterUrl = _validHttpsUrl(widget.posterUrl);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final controller = _controller;
+        if (_failed || !_ready || controller == null) {
+          return _buildPosterFallback(constraints, validPosterUrl);
+        }
 
-    final size = controller.value.size;
-    if (size.width <= 0 || size.height <= 0) {
-      return _buildPosterFallback();
-    }
+        final size = controller.value.size;
+        if (size.width <= 0 || size.height <= 0) {
+          return _buildPosterFallback(constraints, validPosterUrl);
+        }
 
-    return ClipRect(
-      child: FittedBox(
-        fit: BoxFit.cover,
-        child: SizedBox(
-          width: size.width,
-          height: size.height,
-          child: VideoPlayer(controller),
-        ),
-      ),
+        final videoAr = controller.value.aspectRatio > 0
+            ? controller.value.aspectRatio
+            : size.width / size.height;
+        final containerAr = constraints.maxHeight > 0
+            ? constraints.maxWidth / constraints.maxHeight
+            : (9 / 16);
+        final useLetterboxStage = (videoAr > 1.05 && containerAr < 1.0) ||
+            (videoAr < 0.95 && containerAr > 1.15);
+
+        if (useLetterboxStage) {
+          return _buildAdaptiveMediaStage(
+            constraints: constraints,
+            mediaAspectRatio: videoAr,
+            validPosterUrl: validPosterUrl,
+            child: VideoPlayer(controller),
+          );
+        }
+
+        return SizedBox.expand(
+          child: FittedBox(
+            fit: BoxFit.cover,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(
+              width: size.width,
+              height: size.height,
+              child: VideoPlayer(controller),
+            ),
+          ),
+        );
+      },
     );
   }
 }

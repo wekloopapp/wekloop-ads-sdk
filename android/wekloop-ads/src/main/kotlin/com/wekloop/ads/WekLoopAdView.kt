@@ -1,8 +1,10 @@
 package com.wekloop.ads
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -139,10 +141,12 @@ class WekLoopAdView @JvmOverloads constructor(
                 scope?.launch {
                     WekLoopAdsSdk.recordClick(creative.eventToken, deviceId)
                 }
-                val uri = Uri.parse(creative.destinationUrl)
-                if (uri.scheme == "https" || uri.scheme == "tel") {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                val uri = WekLoopAdsSdk.sanitizeDestinationUri(creative.destinationUrl) ?: return@setOnClickListener
+                val action = if (uri.scheme?.lowercase() == "tel") Intent.ACTION_DIAL else Intent.ACTION_VIEW
+                val intent = Intent(action, uri).apply {
+                    if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
+                runCatching { context.startActivity(intent) }
             }
         }
         container.addView(
@@ -158,6 +162,17 @@ class WekLoopAdView @JvmOverloads constructor(
         addView(container, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
+    private fun isViewable(): Boolean {
+        if (!isAttachedToWindow || !isShown || !hasWindowFocus() || alpha < 0.5f || width <= 0 || height <= 0) {
+            return false
+        }
+        val visibleRect = Rect()
+        if (!getGlobalVisibleRect(visibleRect)) return false
+        val totalArea = width.toLong() * height.toLong()
+        val visibleArea = visibleRect.width().toLong() * visibleRect.height().toLong()
+        return totalArea > 0L && (visibleArea * 2L) >= totalArea
+    }
+
     private fun scheduleImpression(creative: WekLoopAdCreative, deviceId: String?) {
         val minMs = if (
             creative.format == WekLoopAdFormat.FULL_SCREEN ||
@@ -165,7 +180,7 @@ class WekLoopAdView @JvmOverloads constructor(
         ) 1500 else 1000
 
         val runnable = Runnable {
-            if (!impressionSent && isAttachedToWindow && visibility == VISIBLE) {
+            if (!impressionSent && isViewable()) {
                 impressionSent = true
                 scope?.launch {
                     WekLoopAdsSdk.recordImpression(creative.eventToken, minMs, deviceId)

@@ -29,4 +29,4 @@ You can also pass `WekLoopNativeVideoPlayer.builder` per placement (`WekLoopAdSl
 
 ## Documentation
 - Developer Docs: [https://wekloop.com/developers/ads-sdk](https://wekloop.com/developers/ads-sdk)
-- Publisher Console: [https://ads.wekloop.com/publisher-sdk](https://ads.wekloop.com/publisher-sdk)
+- Publisher Console: [https://business.wekloop.com/publisher-sdk](https://business.wekloop.com/publisher-sdk)

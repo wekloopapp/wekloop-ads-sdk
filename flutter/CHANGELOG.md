@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+- Aligned Full Screen, Rewarded, Banner, and In-Feed ad styling with WekLoop's native feed ads (removed advertiser initial symbol box, crisp `Sponsored` badge, clean white / WhatsApp CTA buttons with chevron).
+- Added automatic iOS (`App Store`) and Android (`Google Play`) store URL resolution, `x-wekloop-platform` client header, and `Install Now` CTA normalization.
+- Upgraded Rewarded ads to support server-driven watch duration (10s–30s for live video ads, 10s live images, 5s Test Mode), smooth dimmed-white top progress bar, and clean floating `Reward unlocked` indicator.
+- Refined adaptive static image framing so `4:5` flyers, `1:1` squares, and `16:9` landscape images render uncropped over a blurred ambient backdrop above the footer while `9:16` stays edge-to-edge.
+
 ## 0.3.0
 - Upgraded **Full Screen** (`WekLoopInterstitialAd`) and **Rewarded** (`WekLoopRewardedAd`) to true edge-to-edge full-bleed layouts with top countdown ring / progress bar, mute toggle, advertiser footer, and inline early-exit prompt on Rewarded ads.
 - Added 0ms preload caches (`WekLoopInterstitialAd.preload`, `WekLoopRewardedAd.preload`, and `isPreloaded`) with 8-minute TTL and optional `precacheImage`.
