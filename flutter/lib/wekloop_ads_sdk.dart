@@ -205,17 +205,22 @@ class WekLoopAdsSdk {
     if (key == null || key.isEmpty) {
       throw StateError('Call WekLoopAdsSdk.initialize(apiKey: ...) first.');
     }
-    final res = await http
-        .post(
-          Uri.parse('$_apiBaseUrl$path'),
-          headers: {
-            'Content-Type': 'application/json',
-            'x-wekloop-sdk-key': key,
-            'x-wekloop-platform': _detectClientPlatform(),
-          },
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 8));
+    final req = http.Request('POST', Uri.parse('$_apiBaseUrl$path'))
+      ..followRedirects = false
+      ..headers.addAll({
+        'Content-Type': 'application/json',
+        'x-wekloop-sdk-key': key,
+        'x-wekloop-platform': _detectClientPlatform(),
+      })
+      ..body = jsonEncode(body);
+    final client = http.Client();
+    http.Response res;
+    try {
+      final streamed = await client.send(req).timeout(const Duration(seconds: 8));
+      res = await http.Response.fromStream(streamed).timeout(const Duration(seconds: 8));
+    } finally {
+      client.close();
+    }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       return {
         'ok': false,
@@ -285,12 +290,16 @@ class WekLoopAdsSdk {
     required String eventToken,
     required int watchDurationMs,
     String? deviceId,
+    String? userId,
+    String? customData,
   }) async {
     try {
       final data = await _post('/ads-sdk/reward-complete', {
         'eventToken': eventToken,
         'watchDurationMs': watchDurationMs,
         if (deviceId != null) 'deviceId': deviceId,
+        if (userId != null && userId.trim().isNotEmpty) 'userId': userId.trim(),
+        if (customData != null && customData.trim().isNotEmpty) 'customData': customData.trim(),
       });
       if (data['verified'] != true) return null;
       return data;
@@ -388,6 +397,17 @@ class _AdMediaFrameState extends State<_AdMediaFrame> {
           height: widget.height,
           width: double.infinity,
           fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => Container(
+            height: widget.height,
+            width: double.infinity,
+            color: const Color(0xFF14181F),
+            alignment: Alignment.center,
+            child: const Icon(
+              Icons.broken_image_outlined,
+              color: Colors.white38,
+              size: 24,
+            ),
+          ),
         ),
         if (widget.showVideoBadge && hasVideo)
           const Positioned(
@@ -981,6 +1001,26 @@ class _WekLoopAdSlotState extends State<WekLoopAdSlot>
     }
   }
 
+  bool _isVisibleInViewport() {
+    if (!mounted) return false;
+    final renderObj = context.findRenderObject();
+    if (renderObj is! RenderBox || !renderObj.attached || !renderObj.hasSize) {
+      return false;
+    }
+    final size = renderObj.size;
+    if (size.width < 32 || size.height < 32) return false;
+    final offset = renderObj.localToGlobal(Offset.zero);
+    final widgetRect = offset & size;
+    final viewportSize = MediaQuery.maybeSizeOf(context);
+    if (viewportSize == null || viewportSize.isEmpty) return false;
+    final viewportRect = Offset.zero & viewportSize;
+    final intersection = widgetRect.intersect(viewportRect);
+    if (intersection.isEmpty) return false;
+    final visibleArea = intersection.width * intersection.height;
+    final totalArea = size.width * size.height;
+    return totalArea > 0 && visibleArea / totalArea >= 0.5;
+  }
+
   void _scheduleImpression(WekLoopAdCreative ad) {
     if (!_isResumed || _impSent || _dismissed) return;
     final minMs =
@@ -988,6 +1028,10 @@ class _WekLoopAdSlotState extends State<WekLoopAdSlot>
     _impTimer?.cancel();
     _impTimer = Timer(Duration(milliseconds: minMs), () {
       if (!mounted || _impSent || !_isResumed || _dismissed) return;
+      if (!_isVisibleInViewport()) {
+        _scheduleImpression(ad);
+        return;
+      }
       _impSent = true;
       WekLoopAdsSdk.recordImpression(
         eventToken: ad.eventToken,

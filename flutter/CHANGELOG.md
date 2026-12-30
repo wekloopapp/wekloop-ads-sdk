@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+- Disabled automatic HTTP 30x redirects in `WekLoopAdsSdk` to protect `x-wekloop-sdk-key`.
+- Added ≥50% viewport visibility verification before firing `WekLoopAdSlot` impressions.
+- Added optional `userId` and `customData` SSV parameters to `recordRewardComplete`.
+- Added `errorBuilder` fallback on `Image.network` in `_AdMediaFrame`.
+
 ## 0.3.1
 - Aligned Full Screen, Rewarded, Banner, and In-Feed ad styling with WekLoop's native feed ads (removed advertiser initial symbol box, crisp `Sponsored` badge, clean white / WhatsApp CTA buttons with chevron).
 - Added automatic iOS (`App Store`) and Android (`Google Play`) store URL resolution, `x-wekloop-platform` client header, and `Install Now` CTA normalization.

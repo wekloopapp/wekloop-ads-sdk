@@ -18,6 +18,15 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - name: Verify git tag matches pubspec.yaml version
+        working-directory: flutter
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          PKG_VER="$(grep '^version:' pubspec.yaml | awk '{print $2}')"
+          if [ "$TAG_VER" != "$PKG_VER" ]; then
+            echo "Tag version ($TAG_VER) does not match pubspec.yaml ($PKG_VER)"
+            exit 1
+          fi
       - name: Verify dry run
         working-directory: flutter
         run: dart pub publish --dry-run
@@ -33,6 +42,17 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - name: Verify git tag matches pubspec.yaml version (when video-v* tag)
+        working-directory: flutter-video
+        run: |
+          if [[ "$GITHUB_REF_NAME" == video-v* ]]; then
+            TAG_VER="${GITHUB_REF_NAME#video-v}"
+            PKG_VER="$(grep '^version:' pubspec.yaml | awk '{print $2}')"
+            if [ "$TAG_VER" != "$PKG_VER" ]; then
+              echo "Tag version ($TAG_VER) does not match pubspec.yaml ($PKG_VER)"
+              exit 1
+            fi
+          fi
       - name: Verify dry run
         working-directory: flutter-video
         run: dart pub publish --dry-run

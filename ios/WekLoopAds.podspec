@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'WekLoopAds'
-  s.version          = '0.2.0'
+  s.version          = '0.3.2'
   s.summary          = 'Official iOS Swift SDK for the WekLoop Ads Audience Network.'
   s.description      = 'Monetize iOS apps across Zambia and Africa with Banner, In-Feed, Full Screen, and Rewarded ads with AVKit video support and ZMW Mobile Money payouts.'
   s.homepage         = 'https://wekloop.com/developers/ads-sdk'

@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.wekloop"
-version = "0.2.0"
+version = "0.3.2"
 
 android {
     namespace = "com.wekloop.ads"
@@ -44,7 +44,7 @@ afterEvaluate {
                 from(components["release"])
                 groupId = "com.wekloop"
                 artifactId = "ads-sdk"
-                version = "0.2.0"
+                version = "0.3.2"
 
                 pom {
                     name.set("WekLoop Ads SDK for Android")

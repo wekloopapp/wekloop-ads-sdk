@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+- Added HLS playback support, server-driven `rewardDurationSeconds`, and React SSV `userId`/`customData` support.
+- Aligned package version with the unified `v0.3.2` WekLoop Ads SDK release train.
+
 ## 0.2.1
 - Fixed React 18/19 `StrictMode` double-mount cleanup and callback ref stability in `<WekLoopAdSlot />` (`@wekloop/ads-sdk/react`).
 - Normalized `repository.url` in `package.json` to `git+https://...`.

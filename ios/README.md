@@ -7,11 +7,11 @@ Official iOS Swift Package Manager (SPM) & CocoaPods SDK for the **WekLoop Ads A
 ### Swift Package Manager (Xcode)
 1. Open **File → Add Package Dependencies…**
 2. Enter: `https://github.com/wekloopapp/wekloop-ads-sdk`
-3. Select **Up to Next Minor** from `0.2.0` and add **WekLoopAds**.
+3. Select **Up to Next Minor** from `0.3.2` and add **WekLoopAds**.
 
 ### CocoaPods
 ```ruby
-pod 'WekLoopAds', '~> 0.2.0'
+pod 'WekLoopAds', '~> 0.3.2'
 ```
 
 ## Quickstart

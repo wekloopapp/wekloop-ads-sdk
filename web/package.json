@@ -1,6 +1,6 @@
 {
   "name": "@wekloop/ads-sdk",
-  "version": "0.2.1",
+  "version": "0.3.2",
   "description": "Official Web & React SDK for the WekLoop Ads Audience Network — Banner, In-Feed, Full Screen, and Rewarded ads with ZMW Mobile Money payouts.",
   "license": "MIT",
   "author": "WekPlug Technologies Limited <ads@wekloop.com>",

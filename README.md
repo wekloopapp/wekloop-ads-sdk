@@ -8,15 +8,15 @@ Official ad monetization SDK suite for Android, iOS, Cross-Platform (Flutter), W
 - **Release & publishing guide:** [PUBLISHING.md](./PUBLISHING.md)
 - **License:** MIT ([LICENSE](./LICENSE))
 
-## Official Packages (`v0.2.0`)
+## Official Packages (`v0.3.2`)
 
 | Platform | Package / Directory | One-Command Install |
 | --- | --- | --- |
 | **Flutter (Core)** | `wekloop_ads_sdk` ([`flutter/`](./flutter)) | `flutter pub add wekloop_ads_sdk` |
 | **Flutter (Video add-on)** | `wekloop_ads_video` ([`flutter-video/`](./flutter-video)) | `flutter pub add wekloop_ads_video` |
 | **Web / TypeScript / React** | `@wekloop/ads-sdk` ([`web/`](./web)) | `npm install @wekloop/ads-sdk` |
-| **Android (Kotlin)** | `com.wekloop:ads-sdk` ([`android/`](./android)) | `implementation("com.wekloop:ads-sdk:0.2.0")` *(or JitPack)* |
-| **iOS (Swift SPM / CocoaPods)** | `WekLoopAds` ([`ios/`](./ios)) | Swift Package URL or `pod 'WekLoopAds', '~> 0.2.0'` |
+| **Android (Kotlin)** | `com.wekloop:ads-sdk` ([`android/`](./android)) | `implementation("com.wekloop:ads-sdk:0.3.2")` *(or JitPack)* |
+| **iOS (Swift SPM / CocoaPods)** | `WekLoopAds` ([`ios/`](./ios)) | Swift Package URL or `pod 'WekLoopAds', '~> 0.3.2'` |
 
 ### Hosted Drop-In URLs (No Package Manager Required)
 - Web JS Tag: `https://api.wekloop.com/v1/ads-sdk/wekloop-ads.js`

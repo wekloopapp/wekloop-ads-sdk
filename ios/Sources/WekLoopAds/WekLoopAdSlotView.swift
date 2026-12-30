@@ -14,6 +14,7 @@ public struct WekLoopAdSlotView: View {
     @State private var loaded = false
     @State private var impressionSent = false
     @State private var isMuted = true
+    @State private var isViewportVisible = false
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
@@ -33,11 +34,22 @@ public struct WekLoopAdSlotView: View {
         Group {
             if let ad = creative {
                 adCard(for: ad)
-                    .task(id: "\(ad.eventToken)-\(scenePhase == .active)") {
-                        guard scenePhase == .active, !impressionSent else { return }
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear
+                                .onAppear {
+                                    isViewportVisible = isMostlyVisible(geo.frame(in: .global))
+                                }
+                                .onChange(of: geo.frame(in: .global)) { frame in
+                                    isViewportVisible = isMostlyVisible(frame)
+                                }
+                        }
+                    )
+                    .task(id: "\(ad.eventToken)-\(scenePhase == .active)-\(isViewportVisible)") {
+                        guard scenePhase == .active, isViewportVisible, !impressionSent else { return }
                         let minMs = (ad.format == .fullScreen || ad.format == .rewarded) ? 1500 : 1000
                         try? await Task.sleep(nanoseconds: UInt64(minMs) * 1_000_000)
-                        if !Task.isCancelled && scenePhase == .active && !impressionSent {
+                        if !Task.isCancelled && scenePhase == .active && isViewportVisible && !impressionSent {
                             impressionSent = true
                             await WekLoopAdsSdk.recordImpression(
                                 eventToken: ad.eventToken,
@@ -178,6 +190,16 @@ public struct WekLoopAdSlotView: View {
             .frame(maxWidth: .infinity)
             .clipped()
         }
+    }
+
+    private func isMostlyVisible(_ frame: CGRect) -> Bool {
+        guard frame.width >= 32, frame.height >= 32 else { return false }
+        let screenBounds = UIScreen.main.bounds
+        let visible = frame.intersection(screenBounds)
+        guard !visible.isNull, !visible.isEmpty else { return false }
+        let visibleArea = visible.width * visible.height
+        let totalArea = frame.width * frame.height
+        return totalArea > 0 && (visibleArea / totalArea) >= 0.5
     }
 
     private func handleCta(_ ad: WekLoopAdCreative) {

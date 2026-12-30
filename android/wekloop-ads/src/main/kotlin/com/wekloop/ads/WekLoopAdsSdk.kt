@@ -194,12 +194,16 @@ object WekLoopAdsSdk {
     suspend fun recordRewardComplete(
         eventToken: String,
         watchDurationMs: Int,
-        deviceId: String? = null
+        deviceId: String? = null,
+        userId: String? = null,
+        customData: String? = null
     ): JSONObject? = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("eventToken", eventToken)
             put("watchDurationMs", watchDurationMs)
             if (!deviceId.isNullOrBlank()) put("deviceId", deviceId)
+            if (!userId.isNullOrBlank()) put("userId", userId.trim())
+            if (!customData.isNullOrBlank()) put("customData", customData.trim())
         }
         runCatching {
             val res = postJson("/ads-sdk/reward-complete", payload)

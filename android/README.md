@@ -16,14 +16,14 @@ dependencyResolutionManagement {
 Then add the dependency in your app module `build.gradle.kts`:
 ```kotlin
 dependencies {
-    implementation("com.github.wekloopapp:wekloop-ads-sdk:0.2.0")
+    implementation("com.github.wekloopapp:wekloop-ads-sdk:0.3.2")
 }
 ```
 
 ### Maven Central (once `com.wekloop` namespace is verified)
 ```kotlin
 dependencies {
-    implementation("com.wekloop:ads-sdk:0.2.0")
+    implementation("com.wekloop:ads-sdk:0.3.2")
 }
 ```
 

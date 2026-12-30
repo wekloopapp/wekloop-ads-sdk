@@ -49,11 +49,29 @@ public enum WekLoopAdRequestResult: Sendable {
     case noFill(reason: String, shouldFallback: Bool)
 }
 
+private final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
 /// Official Swift client for the WekLoop Ads Audience Network.
 public final class WekLoopAdsSdk: @unchecked Sendable {
     public static let shared = WekLoopAdsSdk()
 
     private let lock = NSLock()
+    private let noRedirectSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.timeoutIntervalForRequest = 8
+        return URLSession(configuration: config, delegate: NoRedirectSessionDelegate(), delegateQueue: nil)
+    }()
     private var apiKey: String?
     private var apiBaseUrl = "https://api.wekloop.com/v1"
     private var defaultCountry: String?
@@ -86,7 +104,8 @@ public final class WekLoopAdsSdk: @unchecked Sendable {
             let pattern = #"^\+?[0-9][0-9\-\.\s\(\)]{4,22}$"#
             if !number.contains("*"), !number.contains("#"), !number.contains("%"),
                number.range(of: pattern, options: .regularExpression) != nil {
-                return URL(string: trimmed)
+                let compact = number.replacingOccurrences(of: " ", with: "")
+                return URL(string: "tel:\(compact)")
             }
         }
         return nil
@@ -195,13 +214,21 @@ public final class WekLoopAdsSdk: @unchecked Sendable {
     public static func recordRewardComplete(
         eventToken: String,
         watchDurationMs: Int,
-        deviceId: String? = nil
+        deviceId: String? = nil,
+        userId: String? = nil,
+        customData: String? = nil
     ) async -> [String: Any]? {
         var body: [String: Any] = [
             "eventToken": eventToken,
             "watchDurationMs": watchDurationMs
         ]
         if let deviceId, !deviceId.isEmpty { body["deviceId"] = deviceId }
+        if let userId, !userId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["userId"] = userId.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let customData, !customData.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["customData"] = customData.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         guard let res = try? await shared.post(path: "/ads-sdk/reward-complete", body: body),
               (res["verified"] as? Bool) == true else {
             return nil
@@ -230,7 +257,7 @@ public final class WekLoopAdsSdk: @unchecked Sendable {
         request.setValue(key, forHTTPHeaderField: "x-wekloop-sdk-key")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await noRedirectSession.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
               (200...299).contains(httpResponse.statusCode) else {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0

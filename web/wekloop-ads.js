@@ -252,14 +252,22 @@
       wrap.style.cssText = 'position:relative;width:100%;background:#000;overflow:hidden;';
 
       var video = document.createElement('video');
-      video.src = safePlaybackUrl;
       if (safeImageUrl) video.poster = safeImageUrl;
       video.muted = true;
       video.loop = true;
       video.playsInline = true;
       video.autoplay = true;
       video.style.cssText = 'width:100%;max-height:300px;object-fit:cover;display:block;';
-      video.addEventListener('error', function () {
+      var isHls = /\.m3u8(?:$|\?)/i.test(safePlaybackUrl);
+      var hlsInstance = null;
+
+      function replaceWithPosterFallback() {
+        if (hlsInstance && typeof hlsInstance.destroy === 'function') {
+          try {
+            hlsInstance.destroy();
+          } catch (e) {}
+          hlsInstance = null;
+        }
         if (safeImageUrl && wrap.parentNode) {
           var fallbackImg = document.createElement('img');
           fallbackImg.src = safeImageUrl;
@@ -267,8 +275,12 @@
           fallbackImg.style.cssText = 'width:100%;max-height:300px;object-fit:cover;display:block;';
           clearElement(wrap);
           wrap.appendChild(fallbackImg);
+        } else {
+          muteBtn.style.display = 'none';
         }
-      });
+      }
+
+      video.addEventListener('error', replaceWithPosterFallback);
       wrap.appendChild(video);
 
       var muteBtn = document.createElement('button');
@@ -282,6 +294,25 @@
         muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
       });
       wrap.appendChild(muteBtn);
+
+      if (isHls && !video.canPlayType('application/vnd.apple.mpegurl')) {
+        if (typeof window !== 'undefined' && window.Hls && window.Hls.isSupported()) {
+          try {
+            hlsInstance = new window.Hls({ enableWorker: true });
+            hlsInstance.loadSource(safePlaybackUrl);
+            hlsInstance.attachMedia(video);
+            hlsInstance.on(window.Hls.Events.ERROR, function (_event, errData) {
+              if (errData && errData.fatal) replaceWithPosterFallback();
+            });
+          } catch (e) {
+            replaceWithPosterFallback();
+          }
+        } else {
+          replaceWithPosterFallback();
+        }
+      } else {
+        video.src = safePlaybackUrl;
+      }
       return wrap;
     }
 
@@ -428,7 +459,7 @@
     cta.rel = 'noopener noreferrer sponsored';
     cta.textContent = c.ctaLabel || 'Learn More';
     cta.style.cssText =
-      'display:block;margin-top:14px;background:#16C765;color:#07130C;font-size:14px;font-weight:800;text-decoration:none;padding:12px 16px;border-radius:10px;text-align:center;';
+      'display:block;margin-top:14px;background:#10B970;color:#07130C;font-size:14px;font-weight:800;text-decoration:none;padding:12px 16px;border-radius:10px;text-align:center;';
     cta.addEventListener('click', function (ev) {
       if (ev && ev.isTrusted === false) return;
       postJson('/ads-sdk/click', { eventToken: data.eventToken }).catch(function () {});
@@ -452,7 +483,13 @@
 
   function showRewarded(data, options) {
     var c = data.creative || {};
-    var totalSeconds = 5;
+    var rawDur = Number(c.rewardDurationSeconds);
+    var totalSeconds =
+      Number.isFinite(rawDur) && rawDur >= 5
+        ? Math.min(30, Math.round(rawDur))
+        : data.isTestMode
+          ? 5
+          : 10;
     var elapsed = 0;
     var rewardGranted = false;
     var closed = false;
@@ -511,7 +548,7 @@
     cta.rel = 'noopener noreferrer sponsored';
     cta.textContent = c.ctaLabel || 'Learn More';
     cta.style.cssText =
-      'display:block;margin-top:14px;background:#16C765;color:#07130C;font-size:14px;font-weight:800;text-decoration:none;padding:12px 16px;border-radius:10px;text-align:center;';
+      'display:block;margin-top:14px;background:#10B970;color:#07130C;font-size:14px;font-weight:800;text-decoration:none;padding:12px 16px;border-radius:10px;text-align:center;';
     cta.addEventListener('click', function (ev) {
       if (ev && ev.isTrusted === false) return;
       postJson('/ads-sdk/click', { eventToken: data.eventToken }).catch(function () {});
@@ -542,11 +579,11 @@
             if (closed) return;
             rewardGranted = Boolean(ssv && ssv.verified);
             statusLabel.textContent = rewardGranted ? 'Reward Unlocked' : 'Verification pending';
-            statusLabel.style.color = '#16C765';
+            statusLabel.style.color = '#10B970';
             closeBtn.textContent = 'Collect & Close';
-            closeBtn.style.background = '#16C765';
+            closeBtn.style.background = '#10B970';
             closeBtn.style.color = '#07130C';
-            closeBtn.style.borderColor = '#16C765';
+            closeBtn.style.borderColor = '#10B970';
             if (rewardGranted && options && typeof options.onReward === 'function') {
               options.onReward({
                 type: 'wekloop_reward',

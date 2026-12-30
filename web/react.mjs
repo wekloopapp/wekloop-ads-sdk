@@ -89,7 +89,7 @@ export function useWekLoopRewardedAd({ apiKey, adUnitId, country, apiBaseUrl }) 
   const [loading, setLoading] = React.useState(false);
 
   const show = React.useCallback(
-    async ({ onReward, onClose, onFill, onNoFill } = {}) => {
+    async ({ onReward, onClose, onFill, onNoFill, userId, customData } = {}) => {
       if (!apiKey || !adUnitId) {
         throw new Error('useWekLoopRewardedAd requires apiKey and adUnitId');
       }
@@ -99,6 +99,8 @@ export function useWekLoopRewardedAd({ apiKey, adUnitId, country, apiBaseUrl }) 
         return await WekLoopAds.showRewarded({
           adUnitId,
           country,
+          userId,
+          customData,
           onReward,
           onClose,
           onFill,
