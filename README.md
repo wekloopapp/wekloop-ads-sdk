@@ -12,7 +12,7 @@ Official ad monetization SDK suite for Android, iOS, Cross-Platform (Flutter), W
 
 | Platform | Package / Directory | One-Command Install |
 | --- | --- | --- |
-| **Flutter (Core)** | `wekloop_ads_sdk` ([`flutter/`](./flutter)) | `flutter pub add wekloop_ads_sdk` |
+| **Flutter (Core)** | `wekloop_ads_sdk` ([`flutter/`](./flutter)) | `flutter pub add wekloop_ads_sdk` *(v0.3.3)* |
 | **Flutter (Video add-on)** | `wekloop_ads_video` ([`flutter-video/`](./flutter-video)) | `flutter pub add wekloop_ads_video` |
 | **Web / TypeScript / React** | `@wekloop/ads-sdk` ([`web/`](./web)) | `npm install @wekloop/ads-sdk` |
 | **Android (Kotlin)** | `com.wekloop:ads-sdk` ([`android/`](./android)) | `implementation("com.wekloop:ads-sdk:0.3.2")` *(or JitPack)* |
@@ -38,6 +38,8 @@ Runtime endpoints (CORS-enabled for external websites, header `x-wekloop-sdk-key
 - `POST https://api.wekloop.com/v1/ads-sdk/click`
 
 ## Quickstarts
+
+> **`wk_pub_...` is a publishable client key** (just like an AdMob App ID) — pass it directly into `initialize()` / `init()`. No `.env` files or build-flag setup is required.
 
 ### Flutter (`pub.dev`)
 ```dart

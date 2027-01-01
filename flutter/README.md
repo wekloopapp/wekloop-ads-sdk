@@ -23,6 +23,9 @@ flutter pub add wekloop_ads_video
 ```
 
 ## Quickstart
+
+> **`wk_pub_...` is a publishable client key** (just like an AdMob App ID) — pass it directly in `WekLoopAdsSdk.initialize(apiKey: 'wk_pub_YOUR_KEY')`. No `.env` files or `--dart-define` build flags are required. If you initialize asynchronously (for example, after `MobileAds.instance.initialize()`), any `WekLoopAdSlot` already on screen automatically waits and loads as soon as `initialize()` completes.
+
 ```dart
 import 'package:flutter/material.dart';
 import 'package:wekloop_ads_sdk/wekloop_ads_sdk.dart';

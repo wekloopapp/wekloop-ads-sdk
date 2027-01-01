@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+- `WekLoopAdSlot` now automatically waits and loads as soon as `WekLoopAdsSdk.initialize(...)` completes when initialized asynchronously (for example, after AdMob or consent flows), with a graceful 5-second fallback if never initialized.
+- Added `WekLoopAdsSdk.isInitialized` getter, empty `apiKey` validation in `initialize()`, and a debug-mode warning when `requestAd()` is called before initialization.
+
 ## 0.3.2
 - Disabled automatic HTTP 30x redirects in `WekLoopAdsSdk` to protect `x-wekloop-sdk-key`.
 - Added ≥50% viewport visibility verification before firing `WekLoopAdSlot` impressions.

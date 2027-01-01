@@ -3,7 +3,8 @@ library wekloop_ads_sdk;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kDebugMode, kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -117,6 +118,18 @@ class WekLoopAdsSdk {
   static String _apiBaseUrl = 'https://api.wekloop.com/v1';
   static String? _country;
   static WekLoopVideoBuilder? _videoBuilder;
+  static final ValueNotifier<int> _initVersion = ValueNotifier<int>(0);
+
+  static bool get isInitialized => _apiKey != null && _apiKey!.isNotEmpty;
+
+  @visibleForTesting
+  static void resetForTesting() {
+    _apiKey = null;
+    _apiBaseUrl = 'https://api.wekloop.com/v1';
+    _country = null;
+    _videoBuilder = null;
+    _initVersion.value = 0;
+  }
 
   static WekLoopVideoBuilder? get videoBuilder => _videoBuilder;
 
@@ -179,10 +192,15 @@ class WekLoopAdsSdk {
     String? country,
     WekLoopVideoBuilder? videoBuilder,
   }) {
-    _apiKey = apiKey.trim();
+    final trimmedKey = apiKey.trim();
+    if (trimmedKey.isEmpty) {
+      throw ArgumentError('WekLoopAdsSdk.initialize requires a non-empty apiKey.');
+    }
+    _apiKey = trimmedKey;
     _apiBaseUrl = _validateApiBaseUrl(apiBaseUrl);
     _country = country?.trim().toUpperCase();
     _videoBuilder = videoBuilder;
+    _initVersion.value = _initVersion.value + 1;
   }
 
   static String _detectClientPlatform() {
@@ -246,6 +264,14 @@ class WekLoopAdsSdk {
     String? country,
     String? deviceId,
   }) async {
+    if (!isInitialized) {
+      if (kDebugMode) {
+        debugPrint(
+          '[WekLoopAdsSdk] requestAd($adUnitId) skipped: call WekLoopAdsSdk.initialize(apiKey: "wk_pub_...") first.',
+        );
+      }
+      return null;
+    }
     try {
       final data = await _post('/ads-sdk/request', {
         'adUnitId': adUnitId,
@@ -971,6 +997,7 @@ class _WekLoopAdSlotState extends State<WekLoopAdSlot>
   bool _dismissed = false;
   Timer? _impTimer;
   Timer? _refreshTimer;
+  Timer? _initWaitTimer;
   bool _impSent = false;
   bool _isResumed = true;
 
@@ -980,7 +1007,27 @@ class _WekLoopAdSlotState extends State<WekLoopAdSlot>
     WidgetsBinding.instance.addObserver(this);
     final life = WidgetsBinding.instance.lifecycleState;
     _isResumed = life == null || life == AppLifecycleState.resumed;
-    _load();
+    WekLoopAdsSdk._initVersion.addListener(_onSdkInitialized);
+    if (WekLoopAdsSdk.isInitialized) {
+      _load();
+    } else {
+      _initWaitTimer = Timer(const Duration(seconds: 5), () {
+        if (!mounted || _dismissed || _loaded || WekLoopAdsSdk.isInitialized) {
+          return;
+        }
+        setState(() => _loaded = true);
+        widget.onNoFill?.call();
+      });
+    }
+  }
+
+  void _onSdkInitialized() {
+    if (!mounted || _dismissed || !WekLoopAdsSdk.isInitialized) return;
+    _initWaitTimer?.cancel();
+    _initWaitTimer = null;
+    if (_creative == null) {
+      _load();
+    }
   }
 
   @override
@@ -1079,15 +1126,19 @@ class _WekLoopAdSlotState extends State<WekLoopAdSlot>
   void _dismiss() {
     _impTimer?.cancel();
     _refreshTimer?.cancel();
+    _initWaitTimer?.cancel();
+    _initWaitTimer = null;
     setState(() => _dismissed = true);
     widget.onDismiss?.call();
   }
 
   @override
   void dispose() {
+    WekLoopAdsSdk._initVersion.removeListener(_onSdkInitialized);
     WidgetsBinding.instance.removeObserver(this);
     _impTimer?.cancel();
     _refreshTimer?.cancel();
+    _initWaitTimer?.cancel();
     super.dispose();
   }
 
